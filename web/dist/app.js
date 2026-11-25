@@ -3,9 +3,9 @@ import { makeEstimator, scoreCsv, priority, columns, csvText } from "./model.mjs
 const $ = id => document.getElementById(id);
 const statuses = ["New", "Investigating", "Action taken", "Resolved"];
 const actions = {
-  "Act now": "Confirm the revised ETA and ask about recovery options.",
-  "Watch": "Verify the next shipping milestone and set a follow-up.",
-  "Monitor": "Review the next routine tracking update."
+  "Act now": "Ask the carrier for a confirmed delivery date and what can be done to win back time. Tell the customer if the date moves.",
+  "Watch": "Check the next tracking milestone and set a reminder to follow up. Escalate if it slips.",
+  "Monitor": "No action needed yet. Look again at the next routine tracking update."
 };
 let queue = [], selected, batchText;
 let infoPromise, forestPromise;
@@ -52,16 +52,25 @@ function feedback(id, message, error = false) {
   $(id).textContent = message;
   $(id).classList.toggle("error", error);
 }
-function timing(days) {
-  const rounded = Math.abs(days).toFixed(2);
-  if (days === 0) return "On time";
-  return (rounded === "0.00" ? "<0.01" : rounded) + " d " + (days > 0 ? "late" : "early");
-}
+const amount = value => (Math.round(Math.abs(value) * 10) / 10).toString();
+const unit = value => amount(value) === "1" ? "day" : "days";
+// Plain-English timing: "2.1 days late", "1 day early", "on time".
 function dayPart(value) {
-  const rounded = Math.round(Math.abs(value) * 10) / 10;
-  return rounded === 0 ? "on time" : rounded + " d " + (value > 0 ? "late" : "early");
+  if (value === 0) return "on time";
+  if (amount(value) === "0") return "under 0.1 days " + (value > 0 ? "late" : "early");
+  return amount(value) + " " + unit(value) + " " + (value > 0 ? "late" : "early");
 }
-function rangeText(low, high) { return dayPart(low) + " to " + dayPart(high); }
+const timing = days => dayPart(days);
+const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
+// "0.1 to 4.1 days late" when both ends are on the same side, otherwise "1 day early to 3 days late".
+function rangeText(low, high) {
+  const [a, b] = [amount(low), amount(high)];
+  if (a !== "0" && b !== "0" && low > 0 === high > 0) {
+    const [near, far] = low > 0 ? [a, b] : [b, a];
+    return near + " to " + far + " days " + (low > 0 ? "late" : "early");
+  }
+  return dayPart(low) + " to " + dayPart(high);
+}
 const SVG = "http://www.w3.org/2000/svg";
 function svg(tag, attrs = {}, parent) {
   const element = document.createElementNS(SVG, tag);
@@ -69,14 +78,15 @@ function svg(tag, attrs = {}, parent) {
   parent?.append(element);
   return element;
 }
+const gaugeCaption = "Dot: forecast. Bar: likely range. Dashed line: Act now starts above 2 days late.";
 const priorityClass = rank => rank === "Act now" ? "p-act" : rank === "Watch" ? "p-watch" : "p-monitor";
 // Number line from 3 days early to 6 days late: the dot is the forecast, the bar is the likely range,
 // the dashed line is where "Act now" starts. Text next to it always says the same thing in words.
 function gauge(shipment, large = false) {
-  const [min, max] = [-3, 6], width = large ? 320 : 220, pad = 8, height = large ? 52 : 22, mid = large ? 18 : 11;
+  const [min, max] = [-3, 6], width = large ? 320 : 220, pad = 8, height = large ? 68 : 22, mid = large ? 18 : 11;
   const x = value => pad + (Math.min(max, Math.max(min, value)) - min) / (max - min) * (width - pad * 2);
   const root = svg("svg", {viewBox: `0 0 ${width} ${height}`, class: "gauge " + priorityClass(shipment.priority), role: "img",
-    "aria-label": `${timing(shipment.days)}, likely range ${shipment.low.toFixed(1)} to ${shipment.high.toFixed(1)} days`});
+    "aria-label": `Forecast ${timing(shipment.days)}. Likely range ${rangeText(shipment.low, shipment.high)}. Act now starts above 2 days late.`});
   svg("line", {x1: pad, x2: width - pad, y1: mid, y2: mid, class: "track"}, root);
   svg("line", {x1: x(0), x2: x(0), y1: mid - 6, y2: mid + 6, class: "zero"}, root);
   svg("line", {x1: x(2), x2: x(2), y1: mid - 9, y2: mid + 9, class: "limit"}, root);
@@ -84,12 +94,14 @@ function gauge(shipment, large = false) {
   svg("rect", {x: left, y: mid - 5, width: Math.max(3, right - left), height: 10, rx: 5, class: "span"}, root);
   svg("circle", {cx: x(shipment.days), cy: mid, r: large ? 7 : 5.5, class: "mark"}, root);
   if (large) {
-    for (const [value, label] of [[-2, "2 early"], [0, "on time"], [4, "4 late"], [6, "6+ late"]]) {
+    for (const [value, label] of [[-2, "2 early"], [0, "On time"], [4, "4 late"], [6, "6+ late"]]) {
       const text = svg("text", {x: x(value), y: 46, "text-anchor": value === 6 ? "end" : "middle"}, root);
       text.textContent = label;
     }
     const limit = svg("text", {x: x(2), y: 46, "text-anchor": "middle", class: "limit-label"}, root);
     limit.textContent = "2 late";
+    const act = svg("text", {x: x(2), y: 61, "text-anchor": "middle", class: "limit-label"}, root);
+    act.textContent = "Act now past here";
   }
   return root;
 }
@@ -139,7 +151,7 @@ function renderQueue() {
     first.append(button,node("small",origin + " → " + destination),node("small",status,"mobile-status"));
     const priorityCell = node("td");
     priorityCell.append(node("span",rank,"tag " + priorityClass(rank)));
-    const forecastCell = node("td"), fc = node("div",undefined,"fc"), text = node("span",timing(days),"fc-text");
+    const forecastCell = node("td"), fc = node("div",undefined,"fc"), text = node("span",sentence(timing(days)),"fc-text");
     if (shipment.fallback) { const chip = node("span","mode average","chip"); chip.title = "This route was not in the training data, so the shipping mode's historical average is used."; text.append(chip); }
     fc.append(text,gauge(shipment));
     forecastCell.append(fc);
@@ -168,13 +180,13 @@ function renderDetail(shipment) {
   title.textContent = shipment.id;
   fragment.querySelector(".route").textContent = shipment.origin + " → " + shipment.destination + " / " + shipment.mode;
   const estimate = fragment.querySelector(".estimate");
-  estimate.textContent = timing(shipment.days) + " (" + shipment.priority + ")";
+  estimate.textContent = sentence(timing(shipment.days)) + " · " + shipment.priority;
   estimate.closest("dl").classList.add(priorityClass(shipment.priority));
-  fragment.querySelector(".gauge-slot").append(gauge(shipment,true));
-  fragment.querySelector(".range").textContent = rangeText(shipment.low, shipment.high);
+  fragment.querySelector(".gauge-slot").append(gauge(shipment,true), node("p", gaugeCaption, "gauge-caption"));
+  fragment.querySelector(".range").textContent = sentence(rangeText(shipment.low, shipment.high)) + ". Eight in ten similar shipments land inside this range.";
   fragment.querySelector(".basis").textContent = shipment.fallback
-    ? "The shipping mode's historical average. This route was not in the training data."
-    : "This route's history in the training data.";
+    ? "No history for this route, so this is the average for " + shipment.mode + " shipments."
+    : "Past shipments on this route with " + shipment.mode + ".";
   fragment.querySelector(".action").textContent = actions[shipment.priority];
   const form = fragment.querySelector("form");
   const status = form.elements.namedItem("status"), note = form.elements.namedItem("note");
@@ -338,9 +350,10 @@ $("forecast-form").onsubmit = async event => {
     const estimate = await estimator();
     const {days,fallback,low,high} = estimate(["origin","destination","mode"].map(id => $(id).value.trim()));
     const shipment = {days, low, high, priority: priority(days)};
-    feedback("forecast-status",timing(days) + ", " + shipment.priority);
-    const note = node("p", "Likely range: " + rangeText(low, high) + ". " + (fallback ? "This route was not in the training data, so this is the shipping mode's historical average." : "Based on this route's history."), "forecast-sub");
-    $("forecast-gauge").replaceChildren(note, gauge(shipment, true));
+    feedback("forecast-status",sentence(timing(days)) + " · " + shipment.priority);
+    const mode = $("mode").value.trim();
+    const note = node("p", "Likely range: " + rangeText(low, high) + ". " + (fallback ? "No history for this route, so this is the average for " + mode + " shipments." : "Based on past shipments on this route with " + mode + "."), "forecast-sub");
+    $("forecast-gauge").replaceChildren(note, gauge(shipment, true), node("p", gaugeCaption, "gauge-caption"));
     $("forecast-status").className = "feedback forecast-result " + priorityClass(shipment.priority);
   } catch (error) { $("forecast-gauge").replaceChildren(); feedback("forecast-status",error.message,true); }
   finally { $("predict").disabled = false; }
