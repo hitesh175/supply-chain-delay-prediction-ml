@@ -27,9 +27,16 @@ The data has one row per order line, and lines of one order share route, mode an
 | Act now precision (flagged that were truly late) | 41% |
 | Act now recall (truly late that were flagged) | 53% |
 
-Reviewing the flagged 10% finds about half of the badly late shipments, and flagged shipments are about five times more likely to be late than a typical one. Average error is no better than the mode-only baseline, so use the ranking to decide what to check first, not as a delivery promise. Route features (raw city codes and smoothed per-city averages) added almost nothing; delay in this data is set mostly by shipping mode. See the [model card](docs/MODEL_CARD.md) for method, limits and intended use.
+Reviewing the flagged 10% finds about half of the badly late shipments, and flagged shipments are about five times more likely to be late than a typical one. Average error is no better than the mode-only baseline, so use the ranking to decide what to check first, not as a delivery promise. Route features (raw city codes and smoothed per-city averages) added almost nothing, and so did order dates, market, customer segment and product inputs, for both the delay forecast and a late-or-not classifier ([experiments/feature_test.py](experiments/feature_test.py)). Delay in this data is set mostly by shipping mode. See the [model card](docs/MODEL_CARD.md) for method, limits and intended use.
 
 ![Historical analytics](docs/history.png)
+
+## Limits
+
+- The forest barely beats a shipping-mode guess on average error. Its value is the ranking and the likely range, not a delivery promise.
+- Act now is right 41% of the time. Treat it as a list of what to check first.
+- DataCo is a public, partly synthetic dataset from one source. Real use needs your own shipment and carrier data and a fresh evaluation.
+- Only origin, destination and shipping mode are used. Other inputs I tested added nothing here; see the model card.
 
 ## Run locally
 
@@ -52,4 +59,4 @@ Import the repository in Vercel and leave the root directory at the repository r
 
 ## Data
 
-[DataCo Smart Supply Chain](https://www.kaggle.com/datasets/shashwatwork/dataco-smart-supply-chain-for-big-data-analysis) (180,519 order lines, 65,752 orders), supplied as `compressed_data.csv.gz`. See the dataset listing for usage terms. The interface font is Archivo (SIL Open Font License, `web/dist/fonts/OFL.txt`), served from the app itself so no request leaves the browser. Historical reports from the first version of the project are in [output.pdf](output.pdf) and [Output2.pdf](Output2.pdf).
+[DataCo Smart Supply Chain](https://www.kaggle.com/datasets/shashwatwork/dataco-smart-supply-chain-for-big-data-analysis) (180,519 order lines, 65,752 orders), supplied as `compressed_data.csv.gz`. See the dataset listing for usage terms. The interface font is Archivo (SIL Open Font License, `web/dist/fonts/OFL.txt`), served from the app itself so no request leaves the browser. Historical reports from the first version of the project are in [output.pdf](legacy/streamlit/output.pdf) and [Output2.pdf](legacy/streamlit/Output2.pdf).

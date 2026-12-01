@@ -1,4 +1,5 @@
 """Portable data loading and model fitting, independent of the UI."""
+import json
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ COLUMNS = {
     "Customer City": "Origin",
     "Order Region": "Region",
 }
+CITY_FIXES = ROOT / "data" / "city_fixes.json"
 DAYS = ("Days for shipping (real)", "Days for shipment (scheduled)")
 
 
@@ -24,6 +26,21 @@ def find_dataset(root=ROOT):
     raise FileNotFoundError("Place DataCoSupplyChainDataset.csv or compressed_data.csv.gz beside app.py.")
 
 
+def repair_city_names(frame):
+    """Restore accents the source file lost.
+
+    The DataCo CSV stores some city names with a replacement character in place of the
+    accented letter (shown as "ï¿½" when read as Latin-1). The mapping in data/city_fixes.json
+    was built by matching those names against a public city list and checking ambiguous
+    ones by hand. Any name still containing the marker is kept without it.
+    """
+    fixes = json.loads(CITY_FIXES.read_text(encoding="utf-8")) if CITY_FIXES.is_file() else {}
+    for column in ("Origin", "Destination"):
+        cleaned = frame[column].replace(fixes)
+        frame[column] = cleaned.str.replace("ï¿½", "", regex=False)
+    return frame
+
+
 def load_shipments(path):
     raw = pd.read_csv(path, encoding="latin-1")
     missing = sorted(set(COLUMNS).union(DAYS) - set(raw.columns))
@@ -32,6 +49,7 @@ def load_shipments(path):
     frame = raw[list(COLUMNS)].rename(columns=COLUMNS)
     for column in frame:
         frame[column] = frame[column].astype("string").str.strip().replace("", pd.NA)
+    frame = repair_city_names(frame)
     actual = pd.to_numeric(raw[DAYS[0]], errors="coerce")
     scheduled = pd.to_numeric(raw[DAYS[1]], errors="coerce")
     frame["Delay_Duration"] = actual - scheduled
