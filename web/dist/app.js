@@ -65,6 +65,7 @@ const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
 // "0.1 to 4.1 days late" when both ends are on the same side, otherwise "1 day early to 3 days late".
 function rangeText(low, high) {
   const [a, b] = [amount(low), amount(high)];
+  if (a === b) return "about " + dayPart(low);
   if (a !== "0" && b !== "0" && low > 0 === high > 0) {
     const [near, far] = low > 0 ? [a, b] : [b, a];
     return near + " to " + far + " days " + (low > 0 ? "late" : "early");

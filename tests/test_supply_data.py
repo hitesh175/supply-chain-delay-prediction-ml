@@ -40,6 +40,13 @@ class ShipmentTests(unittest.TestCase):
             self.assertNotIn("Origin_Code", frame)
             self.assertEqual(set(mode.classes_), {"Standard", "Express"})
 
+    def test_lost_accents_are_restored(self):
+        frame = sample().assign(**{"Order City": ["Berlï¿½n", "Sï¿½o Paulo"] * 10, "Customer City": ["Town A", "Town B"] * 10})
+        loaded = load_shipments(self._write(frame))
+        self.assertEqual(set(loaded.Destination), {"Berlín", "São Paulo"})
+        frame["Order City"] = ["Unknownï¿½town", "Unknown"] * 10
+        self.assertEqual(set(load_shipments(self._write(frame)).Destination), {"Unknowntown", "Unknown"})
+
     def test_holdout_keeps_each_order_together(self):
         from sklearn.model_selection import GroupShuffleSplit
         frame = pd.DataFrame({"Order_Id": [str(i // 4) for i in range(40)]})
@@ -54,7 +61,7 @@ class ShipmentTests(unittest.TestCase):
     def _write(self, frame):
         directory = tempfile.mkdtemp()
         path = Path(directory) / "data.csv"
-        frame.to_csv(path, index=False)
+        frame.to_csv(path, index=False, encoding="latin-1")  # the DataCo file is read as Latin-1
         return path
 
     def test_invalid_schema_has_actionable_error(self):
